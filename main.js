@@ -331,13 +331,13 @@ function show(dt){
 
 
 
-// A quiet original bell motif with wind and occasional wood crackle, generated offline.
-let audio,master,beat=0,noteAt=0,muted=true,noise
+// The soundtrack and short interactive effects share the user-controlled mix.
+let audio,master,muted=true,noise,loadingScore=false,stopTimer
 const volume=document.createElement('input')
 volume.type='range'
 volume.min=0
 volume.max=100
-volume.value=60
+volume.value=73
 volume.setAttribute('aria-label','Громкость')
 volume.hidden=true
 function setVolume(){
@@ -346,15 +346,17 @@ function setVolume(){
 }
 volume.oninput=()=>{setVolume();wake()}
 let score=null
-// Optional master recording. Crossfade the last part into the start in sample space.
+// A short equal-power splice preserves the opening downbeat on each repeat.
 async function loadRecording(){
- const path=document.querySelector('meta[name="score"]')?.content
- if(!path)return
+ if(score||loadingScore)return
+ loadingScore=true
+ const path='assets/winter-01.mp3'
+ const wait=setTimeout(()=>{if(!muted)toast('Загружаем музыку…')},900)
  try{
   const result=await fetch(path)
   if(!result.ok)throw Error('audio')
   const data=await audio.decodeAudioData(await result.arrayBuffer())
-  const overlap=Math.min(Math.round(data.sampleRate*1.5),Math.floor(data.length/8))
+  const overlap=Math.min(Math.round(data.sampleRate*.31),Math.floor(data.length/8))
   const end=data.length-overlap
   for(let ch=0;ch<data.numberOfChannels;ch++){
    const a=data.getChannelData(ch)
@@ -369,12 +371,19 @@ async function loadRecording(){
   source.loopStart=overlap/data.sampleRate
   source.loopEnd=data.duration
   const mix=audio.createGain()
-  mix.gain.value=0
+  mix.gain.setValueAtTime(0,audio.currentTime)
   source.connect(mix).connect(master)
-  mix.gain.linearRampToValueAtTime(.9,audio.currentTime+1.3)
+  mix.gain.linearRampToValueAtTime(.94,audio.currentTime+.18)
   source.start()
   score=source
- }catch{toast('Запись не загрузилась. Играют колокольчики.')}
+  if(!muted)toast('♫  Сияние зимней ночи')
+ }catch{
+  muted=true
+  volume.hidden=true
+  setVolume()
+  sync()
+  toast('Не удалось загрузить музыку. Нажмите на звук ещё раз.')
+ }finally{loadingScore=false;clearTimeout(wait)}
 }
 function tone(freq,len,level,delay=0,kind='sine'){
  if(muted)return
@@ -390,27 +399,24 @@ function hiss(cut,level,len,loop=false){
 }
 function sfx(name){
  if(muted)return
- if(name==='boom'){hiss(180,1.7,2);tone(55,.84,.18);return}
- ;(name==='open'?[660,831,988,1319]:[1046,1568]).forEach((n,i)=>tone(n,1.35,.11,i*.103))
-}
-function music(){
- if(score||muted||time<noteAt)return
- const n=[7,11,14,19,16,14,11,7,4,7,12,16,14,11,9,2,4,9,12,16,19,16,12,9,11,14,9,7,4,2,7,-5][beat%32]
- const freq=293.66*2**(n/12)
- tone(freq,2.86,.061);tone(freq*2.007,1.23,.013)
- if(beat%4===0)tone(freq/4,4,.081)
- if(r()<.51)hiss(2500,.026,.053)
- beat++;noteAt=time+.58
+ if(name==='boom'){hiss(180,.72,2);tone(55,.84,.089);return}
+ ;(name==='open'?[660,831,988,1319]:[1046,1568]).forEach((n,i)=>tone(n,1.35,.045,i*.103))
 }
 function sound(){
  if(!audio){
   audio=new AudioContext();master=audio.createGain();master.connect(audio.destination)
   noise=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate)
   const a=noise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=r()*2-1
-  hiss(410,.046,0,true)
-  loadRecording()
+  master.gain.value=0
+  hiss(410,.012,0,true)
  }
- audio.resume();muted=!muted;volume.hidden=muted;setVolume();sync()
+ clearTimeout(stopTimer)
+ muted=!muted
+ volume.hidden=muted
+ if(!muted){audio.resume();loadRecording()}
+ else stopTimer=setTimeout(()=>{if(muted)audio.suspend()},350)
+ setVolume()
+ sync()
 }
 const icons={
  sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -438,7 +444,7 @@ function label(id,svg,name,on=false){
  b.setAttribute('aria-label',name);b.classList.toggle('on',on)
 }
 function sync(){
- label('sound',muted?'mute':'sound',muted?'Включить звук':'Выключить звук',!muted)
+ label('sound',muted?'mute':'sound',muted?'Включить музыку':'Выключить музыку',!muted)
  label('full','full',document.fullscreenElement?'Выйти из полного экрана':'На весь экран')
  label('spin',auto?'pause':'play',auto?'Остановить вращение':'Включить вращение',auto)
  label('light','light','Гирлянды',menu==='light')
@@ -557,7 +563,7 @@ function render(dt){
  halo.material.opacity=.84+.16*cos(clock.value*2.3)+burst
  world.material.uniforms.shift.value=.002*sin(tree.rotation.y)+pan.x*.013
  field.setDrawRange(0,Math.round([0,310,960,2460][amount]*[.58,.82,1,1.65][quality]))
- music();presents(dt);show(dt)
+ presents(dt);show(dt)
  renderer.render(scene,camera)
 }
 function frame(ms){
